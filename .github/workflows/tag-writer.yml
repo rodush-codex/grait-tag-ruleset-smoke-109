@@ -1,0 +1,58 @@
+name: Verify ordinary tag writer
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check allowed and restricted tag operations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git"
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')
+          request() {
+            local method=$1 path=$2 data=${3:-}
+            local args=()
+            if [[ -n "$data" ]]; then args=(--json "$data"); fi
+            curl -sS -X "$method" -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' "${args[@]}" \
+              -o "$RUNNER_TEMP/tag-response.json" -w '%{http_code}' "$endpoint/$path"
+          }
+          create_tag() {
+            request POST refs "$(jq -nc --arg ref "refs/tags/$1" --arg sha "$previous" '{ref:$ref,sha:$sha}')"
+          }
+          move_tag() {
+            request PATCH "refs/tags/$1" "$(jq -nc --arg sha "$GITHUB_SHA" '{sha:$sha,force:true}')"
+          }
+          delete_tag() {
+            request DELETE "refs/tags/$1"
+          }
+          expect_status() {
+            if [[ "$1" != "$2" ]]; then
+              echo "Expected HTTP $1, received HTTP $2"
+              cat "$RUNNER_TEMP/tag-response.json"
+              exit 1
+            fi
+          }
+          expect_rule_denial() {
+            local operation=$1 status=$2
+            if [[ "$status" != 403 && "$status" != 422 ]]; then
+              echo "$operation unexpectedly returned HTTP $status"
+              exit 1
+            fi
+            jq -e '(.message // "") | test("repository rule|protected tag"; "i")' "$RUNNER_TEMP/tag-response.json"
+            echo "$operation denied by GitHub ruleset (HTTP $status)"
+          }
+          control="ordinary-control-$GITHUB_RUN_ID"
+          expect_status 201 "$(create_tag "$control")"
+          expect_status 200 "$(move_tag "$control")"
+          expect_status 204 "$(delete_tag "$control")"
+          echo "Ordinary token could create, move, and delete an unprotected tag"
+          expect_rule_denial creation "$(create_tag "v-denied-$GITHUB_RUN_ID")"
+          expect_rule_denial update "$(move_tag v-existing)"
+          expect_rule_denial deletion "$(delete_tag v-existing)"
