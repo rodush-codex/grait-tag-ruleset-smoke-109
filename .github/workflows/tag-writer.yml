@@ -45,6 +45,7 @@ jobs:
               echo "$operation unexpectedly returned HTTP $status"
               exit 1
             fi
+            cat "$RUNNER_TEMP/tag-response.json"
             jq -e '(.message // "") | test("repository rule|protected tag"; "i")' "$RUNNER_TEMP/tag-response.json"
             echo "$operation denied by GitHub ruleset (HTTP $status)"
           }
