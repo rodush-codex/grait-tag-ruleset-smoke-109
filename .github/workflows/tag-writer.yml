@@ -46,7 +46,7 @@ jobs:
               exit 1
             fi
             cat "$RUNNER_TEMP/tag-response.json"
-            jq -e '(.message // "") | test("repository rule|protected tag"; "i")' "$RUNNER_TEMP/tag-response.json"
+            jq -e '(.message // "") | test("repository rule|protected (ref|tag)|reference (update|deletion) failed"; "i")' "$RUNNER_TEMP/tag-response.json"
             echo "$operation denied by GitHub ruleset (HTTP $status)"
           }
           control="ordinary-control-$GITHUB_RUN_ID"
